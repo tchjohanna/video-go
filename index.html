@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<title>La télé de Giovane</title>
+<style>
+  :root{--red:#ff0000;--ink:#0f0f0f;--grey:#606060;--line:#e5e5e5;--bg:#ffffff}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Roboto,Arial,sans-serif;
+    -webkit-user-select:none;user-select:none;overscroll-behavior:none}
+  header{position:sticky;top:0;z-index:5;background:#fff;height:56px;display:flex;align-items:center;
+    padding:0 16px;padding-top:env(safe-area-inset-top)}
+  #logo{display:flex;align-items:center;gap:6px;font-weight:700;font-size:20px;letter-spacing:-.5px;
+    position:relative;touch-action:none}
+  #logo svg{width:34px;height:34px}
+  #holdRing{position:absolute;inset:-6px;border-radius:10px;border:3px solid var(--red);opacity:0;
+    transform:scale(.6);pointer-events:none}
+  #holdRing.on{opacity:1;transform:scale(1);transition:transform 3s linear,opacity .2s}
+  main{display:grid;grid-template-columns:1fr;gap:20px 14px;padding:8px 12px 40px}
+  @media (min-width:560px){main{grid-template-columns:1fr 1fr}}
+  @media (min-width:900px){main{grid-template-columns:1fr 1fr 1fr}}
+  .card{border:0;padding:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit}
+  .thumb{position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .thumb .noimg{position:absolute;inset:0;display:grid;place-items:center}
+  .dur{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.8);color:#fff;font-size:13px;
+    font-weight:500;padding:2px 5px;border-radius:4px}
+  .title{margin:10px 2px 0;font-size:15px;font-weight:500;line-height:1.3;display:-webkit-box;
+    -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  body.notitles .title{display:none}
+  .card:active .thumb{transform:scale(.98)}
+  #empty{padding:60px 24px;text-align:center;color:var(--grey);font-size:16px;line-height:1.5}
+  #empty svg{width:72px;height:72px;margin-bottom:12px}
+
+  /* Lecteur */
+  #player{position:fixed;inset:0;z-index:20;background:#000;display:flex;align-items:center;justify-content:center}
+  #player[hidden]{display:none}
+  #video{width:100%;height:100%;object-fit:contain;pointer-events:none}
+  #shield{position:absolute;inset:0}
+  #bar{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(255,255,255,.25)}
+  #bar i{display:block;height:100%;width:0;background:var(--red)}
+  #home{position:absolute;top:calc(14px + env(safe-area-inset-top));left:14px;width:64px;height:64px;border-radius:50%;
+    border:0;background:rgba(255,255,255,.92);display:grid;place-items:center;opacity:.25;transition:opacity .4s}
+  #home.ready{opacity:1}
+  #home svg{width:34px;height:34px}
+  body.nohome #home{display:none}
+
+  /* Code + espace parent */
+  .sheet{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
+  .sheet[hidden]{display:none}
+  .panel{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;
+    padding:20px 18px calc(24px + env(safe-area-inset-bottom));-webkit-user-select:text;user-select:text}
+  .panel h2{margin:0 0 14px;font-size:20px}
+  .panel h3{margin:22px 0 8px;font-size:15px;color:var(--grey);text-transform:uppercase;letter-spacing:.5px}
+  .btn{border:0;border-radius:20px;padding:11px 18px;font:inherit;font-weight:500;font-size:15px;cursor:pointer;
+    background:#f2f2f2;color:var(--ink)}
+  .btn.red{background:var(--red);color:#fff}
+  .btn.dark{background:var(--ink);color:#fff}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .pinbox{font-size:28px;letter-spacing:10px;text-align:center;width:180px;padding:10px;border:2px solid var(--line);border-radius:12px}
+  .msg{color:var(--red);min-height:20px;font-size:14px}
+  .item{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+  .item img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:#000;flex:none}
+  .item input{flex:1;min-width:0;font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
+  .mini{border:0;background:#f2f2f2;border-radius:50%;width:36px;height:36px;font-size:16px;flex:none;cursor:pointer}
+  label.opt{display:flex;gap:10px;align-items:center;padding:8px 0;font-size:15px}
+  label.opt input{width:22px;height:22px;accent-color:var(--red)}
+  .note{font-size:13px;color:var(--grey);line-height:1.45}
+</style>
+</head>
+<body>
+
+<header>
+  <div id="logo" aria-label="Logo">
+    <span id="holdRing"></span>
+    <svg viewBox="0 0 34 34" aria-hidden="true"><rect x="2" y="2" width="30" height="30" rx="7" fill="#ff0000"/><path d="M13 10.5v13l11-6.5z" fill="#fff"/></svg>
+    <span>Giovane</span>
+  </div>
+</header>
+
+<main id="grid"></main>
+<div id="empty" hidden>
+  <svg viewBox="0 0 34 34"><rect x="2" y="2" width="30" height="30" rx="7" fill="#ff0000"/><path d="M13 10.5v13l11-6.5z" fill="#fff"/></svg>
+  <div><b>Aucune vidéo pour l'instant.</b><br>Pour en ajouter, appuyez <b>3 secondes</b> sur le logo en haut à gauche.</div>
+</div>
+
+<div id="player" hidden>
+  <video id="video" playsinline></video>
+  <div id="shield"></div>
+  <div id="bar"><i></i></div>
+  <button id="home" aria-label="Retour aux vidéos">
+    <svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z" fill="#0f0f0f"/></svg>
+  </button>
+</div>
+
+<div class="sheet" id="pinSheet" hidden>
+  <div class="panel" style="text-align:center">
+    <h2>Espace parent</h2>
+    <p class="note" id="pinHint">Entrez le code à 4 chiffres.</p>
+    <input class="pinbox" id="pinInput" type="password" inputmode="numeric" maxlength="4" autocomplete="off">
+    <div class="msg" id="pinMsg"></div>
+    <div class="row" style="justify-content:center;margin-top:8px">
+      <button class="btn" id="pinCancel">Annuler</button>
+      <button class="btn red" id="pinOk">Valider</button>
+    </div>
+  </div>
+</div>
+
+<div class="sheet" id="parentSheet" hidden>
+  <div class="panel">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Espace parent</h2>
+      <button class="btn dark" id="closeParent">Terminé</button>
+    </div>
+
+    <h3>Vidéos</h3>
+    <div class="row">
+      <button class="btn red" id="addBtn">+ Ajouter des vidéos</button>
+      <input type="file" id="fileInput" accept="video/*,image/jpeg,image/png,.json,application/json" multiple hidden>
+    </div>
+    <div class="msg" id="importMsg" style="color:var(--grey)"></div>
+    <div id="list"></div>
+
+    <h3>Réglages</h3>
+    <label class="opt"><input type="checkbox" id="optAutoNext"> Enchaîner automatiquement la vidéo suivante</label>
+    <label class="opt"><input type="checkbox" id="optHome"> Afficher le bouton « maison » pendant la vidéo</label>
+    <label class="opt"><input type="checkbox" id="optTitles"> Afficher les titres sous les vignettes</label>
+    <label class="opt">Délai anti-appuis répétés :
+      <select id="optLock" style="font:inherit;padding:4px">
+        <option value="1000">1 seconde</option><option value="2000">2 secondes</option>
+        <option value="3000">3 secondes</option><option value="5000">5 secondes</option>
+      </select>
+    </label>
+
+    <h3>Code parent</h3>
+    <div class="row">
+      <input class="pinbox" id="newPin" type="password" inputmode="numeric" maxlength="4" placeholder="····" style="width:150px;font-size:22px">
+      <button class="btn" id="savePin">Changer le code</button>
+    </div>
+    <div class="msg" id="pinSaved" style="color:var(--grey)"></div>
+
+    <h3>Stockage</h3>
+    <p class="note" id="storageInfo">…</p>
+    <p class="note">Les vidéos sont enregistrées uniquement dans ce téléphone. Elles ne sont envoyées nulle part. Si vous effacez les données du navigateur ou désinstallez l'appli, elles seront supprimées.</p>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ---------- Base de données locale (IndexedDB) ----------
+  let db;
+  function openDB() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('teleGiovane', 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        d.createObjectStore('videos', { keyPath: 'id' });
+        d.createObjectStore('settings');
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  function store(name, mode = 'readonly') { return db.transaction(name, mode).objectStore(name); }
+  function req2p(r) { return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+  const getAllVideos = () => req2p(store('videos').getAll()).then(v => v.sort((a, b) => a.order - b.order));
+  const putVideo = v => req2p(store('videos', 'readwrite').put(v));
+  const delVideo = id => req2p(store('videos', 'readwrite').delete(id));
+  const getSetting = (k, def) => req2p(store('settings').get(k)).then(v => v === undefined ? def : v);
+  const setSetting = (k, v) => req2p(store('settings', 'readwrite').put(v, k));
+
+  // ---------- État ----------
+  let videos = [];
+  let settings = { autoNext: true, showHome: true, showTitles: true, lockMs: 2000, pin: '0000' };
+  let thumbUrls = [];
+  let currentIndex = -1;
+  let currentUrl = null;
+  let lockedUntil = 0;
+  let wakeLock = null;
+
+  const $ = id => document.getElementById(id);
+  const grid = $('grid'), player = $('player'), video = $('video'), home = $('home'), barFill = document.querySelector('#bar i');
+
+  // ---------- Anti-appuis répétés ----------
+  function acceptTap() {
+    const now = Date.now();
+    if (now < lockedUntil) return false;
+    lockedUntil = now + settings.lockMs;
+    return true;
+  }
+
+  // ---------- Vignettes ----------
+  function fmt(sec) {
+    if (!isFinite(sec) || sec <= 0) return '';
+    sec = Math.round(sec);
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  }
+  function makeThumb(blob) {
+    return new Promise(res => {
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.preload = 'auto';
+      const url = URL.createObjectURL(blob);
+      let done = false;
+      const finish = r => { if (done) return; done = true; URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); res(r); };
+      v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 3) / 3); };
+      v.onseeked = () => {
+        try {
+          const w = 480, h = Math.round(w * (v.videoHeight / v.videoWidth)) || 270;
+          const c = document.createElement('canvas'); c.width = w; c.height = h;
+          c.getContext('2d').drawImage(v, 0, 0, w, h);
+          c.toBlob(b => finish({ thumb: b, duration: v.duration }), 'image/jpeg', 0.8);
+        } catch (e) { finish({ thumb: null, duration: v.duration }); }
+      };
+      v.onerror = () => finish({ thumb: null, duration: 0 });
+      setTimeout(() => finish({ thumb: null, duration: v.duration || 0 }), 15000);
+      v.src = url;
+    });
+  }
+
+  // ---------- Affichage de la grille ----------
+  function render() {
+    thumbUrls.forEach(u => URL.revokeObjectURL(u)); thumbUrls = [];
+    grid.innerHTML = '';
+    $('empty').hidden = videos.length > 0;
+    document.body.classList.toggle('notitles', !settings.showTitles);
+    document.body.classList.toggle('nohome', !settings.showHome);
+    videos.forEach((v, i) => {
+      const b = document.createElement('button');
+      b.className = 'card';
+      let img = '<div class="noimg"><svg viewBox="0 0 34 34" width="56"><rect x="2" y="2" width="30" height="30" rx="7" fill="#ff0000"/><path d="M13 10.5v13l11-6.5z" fill="#fff"/></svg></div>';
+      if (v.thumb) { const u = URL.createObjectURL(v.thumb); thumbUrls.push(u); img = `<img src="${u}" alt="">`; }
+      const d = fmt(v.duration);
+      b.innerHTML = `<div class="thumb">${img}${d ? `<span class="dur">${d}</span>` : ''}</div><div class="title"></div>`;
+      b.querySelector('.title').textContent = v.title;
+      b.addEventListener('click', () => { if (acceptTap()) openPlayer(i); });
+      grid.appendChild(b);
+    });
+  }
+
+  // ---------- Lecteur ----------
+  async function openPlayer(i) {
+    if (player.hidden) history.pushState({ player: true }, '');
+    player.hidden = false;
+    playIndex(i);
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+  }
+  function playIndex(i) {
+    currentIndex = i;
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+    currentUrl = URL.createObjectURL(videos[i].blob);
+    video.src = currentUrl;
+    barFill.style.width = '0';
+    home.classList.remove('ready');
+    setTimeout(() => home.classList.add('ready'), settings.lockMs);
+    video.play().catch(() => {});
+  }
+  function closePlayer() {
+    video.pause(); video.removeAttribute('src'); video.load();
+    if (currentUrl) { URL.revokeObjectURL(currentUrl); currentUrl = null; }
+    player.hidden = true; currentIndex = -1;
+    try { wakeLock?.release(); } catch (e) {} wakeLock = null;
+  }
+  video.addEventListener('timeupdate', () => {
+    if (video.duration) barFill.style.width = (100 * video.currentTime / video.duration) + '%';
+  });
+  video.addEventListener('ended', () => {
+    if (settings.autoNext && videos.length > 0) playIndex((currentIndex + 1) % videos.length);
+    else history.back();
+  });
+  home.addEventListener('click', () => {
+    if (!home.classList.contains('ready')) return;
+    if (acceptTap()) history.back();
+  });
+  // Le bouton « retour » d'Android ramène à la grille au lieu de quitter
+  window.addEventListener('popstate', () => { if (!player.hidden) closePlayer(); });
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible' && !player.hidden) {
+      try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+    }
+  });
+
+  // ---------- Accès parent : appui long 3 s sur le logo ----------
+  const logo = $('logo'), ring = $('holdRing');
+  let holdTimer = null;
+  function holdStart(e) {
+    e.preventDefault();
+    ring.classList.add('on');
+    holdTimer = setTimeout(() => { holdEnd(); openPin(); }, 3000);
+  }
+  function holdEnd() { clearTimeout(holdTimer); holdTimer = null; ring.classList.remove('on'); }
+  logo.addEventListener('pointerdown', holdStart);
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => logo.addEventListener(ev, holdEnd));
+  logo.addEventListener('contextmenu', e => e.preventDefault());
+
+  function openPin() {
+    $('pinInput').value = ''; $('pinMsg').textContent = '';
+    $('pinHint').textContent = settings.pin === '0000'
+      ? 'Entrez le code à 4 chiffres (code de départ : 0000, pensez à le changer).'
+      : 'Entrez le code à 4 chiffres.';
+    $('pinSheet').hidden = false;
+    setTimeout(() => $('pinInput').focus(), 50);
+  }
+  function checkPin() {
+    if ($('pinInput').value === settings.pin) { $('pinSheet').hidden = true; openParent(); }
+    else { $('pinMsg').textContent = 'Code incorrect.'; $('pinInput').value = ''; }
+  }
+  $('pinOk').addEventListener('click', checkPin);
+  $('pinInput').addEventListener('keydown', e => { if (e.key === 'Enter') checkPin(); });
+  $('pinCancel').addEventListener('click', () => { $('pinSheet').hidden = true; });
+
+  // ---------- Espace parent ----------
+  function openParent() {
+    $('optAutoNext').checked = settings.autoNext;
+    $('optHome').checked = settings.showHome;
+    $('optTitles').checked = settings.showTitles;
+    $('optLock').value = String(settings.lockMs);
+    $('pinSaved').textContent = ''; $('importMsg').textContent = '';
+    renderList(); updateStorage();
+    $('parentSheet').hidden = false;
+  }
+  $('closeParent').addEventListener('click', () => { $('parentSheet').hidden = true; render(); });
+
+  let listUrls = [];
+  function renderList() {
+    listUrls.forEach(u => URL.revokeObjectURL(u)); listUrls = [];
+    const list = $('list'); list.innerHTML = '';
+    videos.forEach((v, i) => {
+      const row = document.createElement('div'); row.className = 'item';
+      const img = document.createElement('img');
+      if (v.thumb) { const u = URL.createObjectURL(v.thumb); listUrls.push(u); img.src = u; }
+      const input = document.createElement('input'); input.value = v.title;
+      input.addEventListener('change', async () => { v.title = input.value.trim() || v.title; await putVideo(v); });
+      const up = mini('↑', async () => { if (i > 0) { await swap(i, i - 1); } });
+      const down = mini('↓', async () => { if (i < videos.length - 1) { await swap(i, i + 1); } });
+      const del = mini('🗑', async () => {
+        if (!confirm(`Supprimer « ${v.title} » de ce téléphone ?`)) return;
+        await delVideo(v.id); videos.splice(i, 1); await renumber(); renderList(); updateStorage();
+      });
+      row.append(img, input, up, down, del); list.appendChild(row);
+    });
+  }
+  function mini(t, fn) { const b = document.createElement('button'); b.className = 'mini'; b.textContent = t; b.onclick = fn; return b; }
+  async function swap(a, b) { [videos[a], videos[b]] = [videos[b], videos[a]]; await renumber(); renderList(); }
+  async function renumber() { for (let i = 0; i < videos.length; i++) { videos[i].order = i; await putVideo(videos[i]); } }
+
+  $('addBtn').addEventListener('click', () => $('fileInput').click());
+  $('fileInput').addEventListener('change', async e => {
+    const all = [...e.target.files]; e.target.value = '';
+    if (!all.length) return;
+    try { await navigator.storage?.persist?.(); } catch (err) {}
+    const msg = $('importMsg');
+    const base = n => n.replace(/\.[^.]+$/, '');
+
+    // Fichier playlist.json facultatif : titres, durées et ordre
+    let meta = {}, order = [];
+    const jsonFile = all.find(f => /\.json$/i.test(f.name));
+    if (jsonFile) {
+      try {
+        const p = JSON.parse(await jsonFile.text());
+        (p.videos || []).forEach(v => meta[v.id] = v);
+        order = p.order || (p.videos || []).map(v => v.id);
+      } catch (err) { msg.textContent = 'Le fichier playlist.json est illisible, import sans titres.'; }
+    }
+    // Images portant le même nom qu'une vidéo = sa vignette
+    const images = {};
+    all.filter(f => /^image\//.test(f.type) || /\.(jpe?g|png)$/i.test(f.name)).forEach(f => images[base(f.name)] = f);
+    let files = all.filter(f => /^video\//.test(f.type) || /\.(mp4|webm|mov|m4v|mkv)$/i.test(f.name));
+    const rank = id => { const i = order.indexOf(id); return i < 0 ? 1e9 : i; };
+    files.sort((a, b) => rank(base(a.name)) - rank(base(b.name)));
+    const already = new Set(videos.map(v => v.src).filter(Boolean));
+
+    let n = 0, added = 0, skipped = 0;
+    for (const f of files) {
+      n++; msg.textContent = `Import ${n} / ${files.length} : ${f.name}…`;
+      const key = base(f.name);
+      if (already.has(key)) { skipped++; continue; }
+      try {
+        const gen = await makeThumb(f);
+        const m = meta[key] || {};
+        const v = {
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+          src: key,
+          title: m.title || key.replace(/[_-]+/g, ' '),
+          blob: f,
+          thumb: images[key] || gen.thumb,
+          duration: gen.duration || m.dur || 0,
+          order: videos.length
+        };
+        await putVideo(v); videos.push(v); already.add(key); added++;
+      } catch (err) {
+        msg.textContent = `Problème avec ${f.name} (stockage plein ?).`; await new Promise(r => setTimeout(r, 2000));
+      }
+    }
+    msg.textContent = `${added} vidéo(s) ajoutée(s)` + (skipped ? `, ${skipped} déjà présente(s).` : '.');
+    renderList(); updateStorage();
+  });
+
+  [['optAutoNext', 'autoNext'], ['optHome', 'showHome'], ['optTitles', 'showTitles']].forEach(([id, key]) => {
+    $(id).addEventListener('change', async () => { settings[key] = $(id).checked; await setSetting(key, settings[key]); });
+  });
+  $('optLock').addEventListener('change', async () => { settings.lockMs = +$('optLock').value; await setSetting('lockMs', settings.lockMs); });
+  $('savePin').addEventListener('click', async () => {
+    const p = $('newPin').value;
+    if (!/^\d{4}$/.test(p)) { $('pinSaved').textContent = 'Le code doit faire 4 chiffres.'; return; }
+    settings.pin = p; await setSetting('pin', p); $('newPin').value = '';
+    $('pinSaved').textContent = 'Nouveau code enregistré.';
+  });
+
+  async function updateStorage() {
+    const el = $('storageInfo');
+    const total = videos.reduce((s, v) => s + (v.blob?.size || 0), 0);
+    let txt = `${videos.length} vidéo(s), ${(total / 1e9).toFixed(2)} Go.`;
+    try {
+      const est = await navigator.storage?.estimate?.();
+      if (est?.quota) txt += ` Place disponible pour l'appli : environ ${((est.quota - est.usage) / 1e9).toFixed(1)} Go.`;
+      const persisted = await navigator.storage?.persisted?.();
+      txt += persisted ? ' Stockage protégé ✔' : ' (stockage non protégé : le téléphone pourrait l\'effacer s\'il manque de place)';
+    } catch (e) {}
+    el.textContent = txt;
+  }
+
+  // ---------- Démarrage ----------
+  (async () => {
+    db = await openDB();
+    for (const k of Object.keys(settings)) settings[k] = await getSetting(k, settings[k]);
+    videos = await getAllVideos();
+    render();
+  })();
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
