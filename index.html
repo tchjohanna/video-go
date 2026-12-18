@@ -125,6 +125,9 @@
     </div>
     <div class="msg" id="importMsg" style="color:var(--grey)"></div>
     <div id="list"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="fixThumbs">Réparer les vignettes noires</button>
+    </div>
 
     <h3>Réglages</h3>
     <label class="opt"><input type="checkbox" id="optAutoNext"> Enchaîner automatiquement la vidéo suivante</label>
@@ -198,26 +201,88 @@
     sec = Math.round(sec);
     return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
   }
+  // Mesure la luminosité d'une image : évite de garder un écran noir comme vignette
+  function brightness(ctx, w, h) {
+    const d = ctx.getImageData(0, 0, w, h).data;
+    let sum = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4 * 16) { sum += d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; n++; }
+    return n ? sum / n : 0;
+  }
+  const DARK = 28; // en dessous, l'image est considérée comme noire
+
+  // Teste plusieurs moments de la vidéo et garde la première image qui n'est pas noire
   function makeThumb(blob) {
     return new Promise(res => {
       const v = document.createElement('video');
       v.muted = true; v.playsInline = true; v.preload = 'auto';
       const url = URL.createObjectURL(blob);
-      let done = false;
-      const finish = r => { if (done) return; done = true; URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); res(r); };
-      v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 3) / 3); };
-      v.onseeked = () => {
+      const c = document.createElement('canvas'); let ctx = null;
+      let done = false, times = [], k = 0, best = null, bestLum = -1;
+      const finish = r => { if (done) return; done = true; clearTimeout(timer); URL.revokeObjectURL(url); v.removeAttribute('src'); v.load(); res(r); };
+      const keep = () => new Promise(r => c.toBlob(r, 'image/jpeg', 0.8));
+      v.onloadedmetadata = () => {
+        const D = v.duration || 10;
+        times = [1, 2, 3, 5, 8, D * 0.1, D * 0.2, D * 0.33, D * 0.5].filter(t => t < D - 0.2);
+        if (!times.length) times = [D / 2];
+        const w = 480; c.width = w; c.height = Math.round(w * (v.videoHeight / v.videoWidth)) || 270;
+        ctx = c.getContext('2d', { willReadFrequently: true });
+        v.currentTime = times[0];
+      };
+      v.onseeked = async () => {
         try {
-          const w = 480, h = Math.round(w * (v.videoHeight / v.videoWidth)) || 270;
-          const c = document.createElement('canvas'); c.width = w; c.height = h;
-          c.getContext('2d').drawImage(v, 0, 0, w, h);
-          c.toBlob(b => finish({ thumb: b, duration: v.duration }), 'image/jpeg', 0.8);
-        } catch (e) { finish({ thumb: null, duration: v.duration }); }
+          ctx.drawImage(v, 0, 0, c.width, c.height);
+          const lum = brightness(ctx, c.width, c.height);
+          if (lum >= DARK) return finish({ thumb: await keep(), duration: v.duration });
+          if (lum > bestLum) { bestLum = lum; best = await keep(); }
+        } catch (e) {}
+        k++;
+        if (k < times.length) v.currentTime = times[k];
+        else finish({ thumb: best, duration: v.duration });
       };
       v.onerror = () => finish({ thumb: null, duration: 0 });
-      setTimeout(() => finish({ thumb: null, duration: v.duration || 0 }), 15000);
+      const timer = setTimeout(() => finish({ thumb: best, duration: v.duration || 0 }), 30000);
       v.src = url;
     });
+  }
+
+  // Vérifie si une vignette déjà enregistrée est noire
+  function isDarkImage(blob) {
+    return new Promise(res => {
+      if (!blob) return res(true);
+      const u = URL.createObjectURL(blob), img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas'); c.width = 160; c.height = 90;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, 160, 90); URL.revokeObjectURL(u);
+        res(brightness(ctx, 160, 90) < DARK);
+      };
+      img.onerror = () => { URL.revokeObjectURL(u); res(true); };
+      img.src = u;
+    });
+  }
+
+  // Répare en arrière-plan les vignettes noires (vidéos importées avant cette version)
+  let repairing = false;
+  async function repairDarkThumbs(force) {
+    if (repairing) return 0;
+    repairing = true;
+    let fixed = 0;
+    for (const v of videos) {
+      if (v.thumbOk && !force) continue;
+      if (await isDarkImage(v.thumb)) {
+        const r = await makeThumb(v.blob);
+        if (r.thumb) { v.thumb = r.thumb; fixed++; }
+      }
+      v.thumbOk = true;
+      await putVideo(v);
+    }
+    if (fixed) {
+      for (const [, u] of thumbCache) URL.revokeObjectURL(u);
+      thumbCache.clear();
+      if (!watching()) render();
+    }
+    repairing = false;
+    return fixed;
   }
 
   // ---------- Vignettes (accueil et liste sous la vidéo) ----------
@@ -395,6 +460,12 @@
   async function swap(a, b) { [videos[a], videos[b]] = [videos[b], videos[a]]; await renumber(); renderList(); }
   async function renumber() { for (let i = 0; i < videos.length; i++) { videos[i].order = i; await putVideo(videos[i]); } }
 
+  $('fixThumbs').addEventListener('click', async () => {
+    const m = $('importMsg'); m.textContent = 'Vérification des vignettes…';
+    const n = await repairDarkThumbs(true);
+    m.textContent = n ? `${n} vignette(s) réparée(s).` : 'Aucune vignette noire trouvée.';
+    renderList();
+  });
   $('addBtn').addEventListener('click', () => $('fileInput').click());
   $('fileInput').addEventListener('change', async e => {
     const all = [...e.target.files]; e.target.value = '';
@@ -445,6 +516,7 @@
     }
     msg.textContent = `${added} vidéo(s) ajoutée(s)` + (skipped ? `, ${skipped} déjà présente(s).` : '.');
     renderList(); updateStorage();
+    repairDarkThumbs(false);
   });
 
   [['optAutoNext', 'autoNext'], ['optTitles', 'showTitles']].forEach(([id, key]) => {
@@ -477,6 +549,7 @@
     for (const k of Object.keys(settings)) settings[k] = await getSetting(k, settings[k]);
     videos = await getAllVideos();
     render();
+    repairDarkThumbs(false);
   })();
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
