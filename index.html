@@ -21,9 +21,9 @@
   #holdRing{position:absolute;inset:-6px;border-radius:10px;border:3px solid var(--red);opacity:0;
     transform:scale(.6);pointer-events:none}
   #holdRing.on{opacity:1;transform:scale(1);transition:transform 3s linear,opacity .2s}
-  main{display:grid;grid-template-columns:1fr;gap:20px 14px;padding:8px 12px 40px}
-  @media (min-width:560px){main{grid-template-columns:1fr 1fr}}
-  @media (min-width:900px){main{grid-template-columns:1fr 1fr 1fr}}
+  .feed{display:grid;grid-template-columns:1fr;gap:20px 14px;padding:8px 12px 40px}
+  @media (min-width:560px){.feed{grid-template-columns:1fr 1fr}}
+  @media (min-width:900px){.feed{grid-template-columns:1fr 1fr 1fr}}
   .card{border:0;padding:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit}
   .thumb{position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000}
   .thumb img{width:100%;height:100%;object-fit:cover;display:block}
@@ -37,18 +37,17 @@
   #empty{padding:60px 24px;text-align:center;color:var(--grey);font-size:16px;line-height:1.5}
   #empty svg{width:72px;height:72px;margin-bottom:12px}
 
-  /* Lecteur */
-  #player{position:fixed;inset:0;z-index:20;background:#000;display:flex;align-items:center;justify-content:center}
-  #player[hidden]{display:none}
-  #video{width:100%;height:100%;object-fit:contain;pointer-events:none}
+  /* Page de lecture façon YouTube : vidéo en haut, les autres en dessous */
+  #watch[hidden]{display:none}
+  body.watching #grid, body.watching #empty{display:none}
+  #stage{position:sticky;top:calc(56px + env(safe-area-inset-top));z-index:4;background:#000;width:100%;
+    aspect-ratio:16/9;max-height:62vh}
+  #video{width:100%;height:100%;object-fit:contain;pointer-events:none;display:block}
   #shield{position:absolute;inset:0}
-  #bar{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(255,255,255,.25)}
+  #bar{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.25)}
   #bar i{display:block;height:100%;width:0;background:var(--red)}
-  #home{position:absolute;top:calc(14px + env(safe-area-inset-top));left:14px;width:64px;height:64px;border-radius:50%;
-    border:0;background:rgba(255,255,255,.92);display:grid;place-items:center;opacity:.25;transition:opacity .4s}
-  #home.ready{opacity:1}
-  #home svg{width:34px;height:34px}
-  body.nohome #home{display:none}
+  .title.now{font-size:18px;font-weight:600;margin:12px 14px 4px}
+  #upnext{padding-top:10px}
 
   /* Code + espace parent */
   .sheet{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
@@ -83,20 +82,21 @@
   </div>
 </header>
 
-<main id="grid"></main>
+<main id="grid" class="feed"></main>
 <div id="empty" hidden>
   <svg viewBox="0 0 34 34"><rect x="2" y="2" width="30" height="30" rx="7" fill="#ff0000"/><path d="M13 10.5v13l11-6.5z" fill="#fff"/></svg>
   <div><b>Aucune vidéo pour l'instant.</b><br>Pour en ajouter, appuyez <b>3 secondes</b> sur le logo en haut à gauche.</div>
 </div>
 
-<div id="player" hidden>
-  <video id="video" playsinline></video>
-  <div id="shield"></div>
-  <div id="bar"><i></i></div>
-  <button id="home" aria-label="Retour aux vidéos">
-    <svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z" fill="#0f0f0f"/></svg>
-  </button>
-</div>
+<section id="watch" hidden>
+  <div id="stage">
+    <video id="video" playsinline></video>
+    <div id="shield"></div>
+    <div id="bar"><i></i></div>
+  </div>
+  <div class="title now" id="nowTitle"></div>
+  <div id="upnext" class="feed"></div>
+</section>
 
 <div class="sheet" id="pinSheet" hidden>
   <div class="panel" style="text-align:center">
@@ -128,7 +128,6 @@
 
     <h3>Réglages</h3>
     <label class="opt"><input type="checkbox" id="optAutoNext"> Enchaîner automatiquement la vidéo suivante</label>
-    <label class="opt"><input type="checkbox" id="optHome"> Afficher le bouton « maison » pendant la vidéo</label>
     <label class="opt"><input type="checkbox" id="optTitles"> Afficher les titres sous les vignettes</label>
     <label class="opt">Délai anti-appuis répétés :
       <select id="optLock" style="font:inherit;padding:4px">
@@ -176,7 +175,7 @@
 
   // ---------- État ----------
   let videos = [];
-  let settings = { autoNext: true, showHome: true, showTitles: true, lockMs: 2000, pin: '0000' };
+  let settings = { autoNext: true, showTitles: true, lockMs: 2000, pin: '0000' };
   let thumbUrls = [];
   let currentIndex = -1;
   let currentUrl = null;
@@ -184,7 +183,7 @@
   let wakeLock = null;
 
   const $ = id => document.getElementById(id);
-  const grid = $('grid'), player = $('player'), video = $('video'), home = $('home'), barFill = document.querySelector('#bar i');
+  const grid = $('grid'), watch = $('watch'), upnext = $('upnext'), video = $('video'), barFill = document.querySelector('#bar i');
 
   // ---------- Anti-appuis répétés ----------
   function acceptTap() {
@@ -222,32 +221,43 @@
     });
   }
 
-  // ---------- Affichage de la grille ----------
+  // ---------- Vignettes (accueil et liste sous la vidéo) ----------
+  let upUrls = [];
+  function makeCard(v, onTap, urls) {
+    const b = document.createElement('button');
+    b.className = 'card';
+    let img = '<div class="noimg"><svg viewBox="0 0 34 34" width="56"><rect x="2" y="2" width="30" height="30" rx="7" fill="#ff0000"/><path d="M13 10.5v13l11-6.5z" fill="#fff"/></svg></div>';
+    if (v.thumb) { const u = URL.createObjectURL(v.thumb); urls.push(u); img = `<img src="${u}" alt="">`; }
+    const d = fmt(v.duration);
+    b.innerHTML = `<div class="thumb">${img}${d ? `<span class="dur">${d}</span>` : ''}</div><div class="title"></div>`;
+    b.querySelector('.title').textContent = v.title;
+    b.addEventListener('click', () => { if (acceptTap()) onTap(); });
+    return b;
+  }
   function render() {
     thumbUrls.forEach(u => URL.revokeObjectURL(u)); thumbUrls = [];
     grid.innerHTML = '';
     $('empty').hidden = videos.length > 0;
     document.body.classList.toggle('notitles', !settings.showTitles);
-    document.body.classList.toggle('nohome', !settings.showHome);
-    videos.forEach((v, i) => {
-      const b = document.createElement('button');
-      b.className = 'card';
-      let img = '<div class="noimg"><svg viewBox="0 0 34 34" width="56"><rect x="2" y="2" width="30" height="30" rx="7" fill="#ff0000"/><path d="M13 10.5v13l11-6.5z" fill="#fff"/></svg></div>';
-      if (v.thumb) { const u = URL.createObjectURL(v.thumb); thumbUrls.push(u); img = `<img src="${u}" alt="">`; }
-      const d = fmt(v.duration);
-      b.innerHTML = `<div class="thumb">${img}${d ? `<span class="dur">${d}</span>` : ''}</div><div class="title"></div>`;
-      b.querySelector('.title').textContent = v.title;
-      b.addEventListener('click', () => { if (acceptTap()) openPlayer(i); });
-      grid.appendChild(b);
-    });
+    videos.forEach((v, i) => grid.appendChild(makeCard(v, () => openPlayer(i), thumbUrls)));
   }
 
-  // ---------- Lecteur ----------
+  // ---------- Page de lecture ----------
+  const watching = () => !watch.hidden;
   async function openPlayer(i) {
-    if (player.hidden) history.pushState({ player: true }, '');
-    player.hidden = false;
+    if (!watching()) history.pushState({ player: true }, '');
+    watch.hidden = false; document.body.classList.add('watching');
     playIndex(i);
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+  }
+  function buildUpNext(i) {
+    upUrls.forEach(u => URL.revokeObjectURL(u)); upUrls = [];
+    upnext.innerHTML = '';
+    // les vidéos suivantes, puis on repart du début, comme la file « À suivre »
+    for (let k = 1; k < videos.length; k++) {
+      const j = (i + k) % videos.length;
+      upnext.appendChild(makeCard(videos[j], () => playIndex(j), upUrls));
+    }
   }
   function playIndex(i) {
     currentIndex = i;
@@ -255,14 +265,17 @@
     currentUrl = URL.createObjectURL(videos[i].blob);
     video.src = currentUrl;
     barFill.style.width = '0';
-    home.classList.remove('ready');
-    setTimeout(() => home.classList.add('ready'), settings.lockMs);
+    $('nowTitle').textContent = videos[i].title;
+    buildUpNext(i);
+    window.scrollTo(0, 0);
     video.play().catch(() => {});
   }
   function closePlayer() {
     video.pause(); video.removeAttribute('src'); video.load();
     if (currentUrl) { URL.revokeObjectURL(currentUrl); currentUrl = null; }
-    player.hidden = true; currentIndex = -1;
+    upUrls.forEach(u => URL.revokeObjectURL(u)); upUrls = []; upnext.innerHTML = '';
+    watch.hidden = true; document.body.classList.remove('watching'); currentIndex = -1;
+    window.scrollTo(0, 0);
     try { wakeLock?.release(); } catch (e) {} wakeLock = null;
   }
   video.addEventListener('timeupdate', () => {
@@ -270,31 +283,31 @@
   });
   video.addEventListener('ended', () => {
     if (settings.autoNext && videos.length > 0) playIndex((currentIndex + 1) % videos.length);
-    else history.back();
   });
-  home.addEventListener('click', () => {
-    if (!home.classList.contains('ready')) return;
-    if (acceptTap()) history.back();
-  });
-  // Le bouton « retour » d'Android ramène à la grille au lieu de quitter
-  window.addEventListener('popstate', () => { if (!player.hidden) closePlayer(); });
+  // Le bouton « retour » d'Android ramène à l'accueil au lieu de quitter
+  window.addEventListener('popstate', () => { if (watching()) closePlayer(); });
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible' && !player.hidden) {
+    if (document.visibilityState === 'visible' && watching()) {
       try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
     }
   });
 
-  // ---------- Accès parent : appui long 3 s sur le logo ----------
+  // ---------- Logo : appui court = accueil, appui long 3 s = espace parent ----------
   const logo = $('logo'), ring = $('holdRing');
   let holdTimer = null;
   function holdStart(e) {
     e.preventDefault();
     ring.classList.add('on');
-    holdTimer = setTimeout(() => { holdEnd(); openPin(); }, 3000);
+    holdTimer = setTimeout(() => { holdTimer = null; ring.classList.remove('on'); openPin(); }, 3000);
   }
-  function holdEnd() { clearTimeout(holdTimer); holdTimer = null; ring.classList.remove('on'); }
+  function holdCancel() { clearTimeout(holdTimer); holdTimer = null; ring.classList.remove('on'); }
   logo.addEventListener('pointerdown', holdStart);
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => logo.addEventListener(ev, holdEnd));
+  logo.addEventListener('pointerup', () => {
+    const shortTap = holdTimer !== null;
+    holdCancel();
+    if (shortTap && watching() && acceptTap()) history.back();
+  });
+  ['pointerleave', 'pointercancel'].forEach(ev => logo.addEventListener(ev, holdCancel));
   logo.addEventListener('contextmenu', e => e.preventDefault());
 
   function openPin() {
@@ -316,7 +329,6 @@
   // ---------- Espace parent ----------
   function openParent() {
     $('optAutoNext').checked = settings.autoNext;
-    $('optHome').checked = settings.showHome;
     $('optTitles').checked = settings.showTitles;
     $('optLock').value = String(settings.lockMs);
     $('pinSaved').textContent = ''; $('importMsg').textContent = '';
@@ -400,7 +412,7 @@
     renderList(); updateStorage();
   });
 
-  [['optAutoNext', 'autoNext'], ['optHome', 'showHome'], ['optTitles', 'showTitles']].forEach(([id, key]) => {
+  [['optAutoNext', 'autoNext'], ['optTitles', 'showTitles']].forEach(([id, key]) => {
     $(id).addEventListener('change', async () => { settings[key] = $(id).checked; await setSetting(key, settings[key]); });
   });
   $('optLock').addEventListener('change', async () => { settings.lockMs = +$('optLock').value; await setSetting('lockMs', settings.lockMs); });
