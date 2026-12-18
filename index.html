@@ -48,6 +48,12 @@
   #bar i{display:block;height:100%;width:0;background:var(--red)}
   .title.now{font-size:18px;font-weight:600;margin:12px 14px 4px}
   #upnext{padding-top:10px}
+  .channel{display:flex;align-items:center;gap:10px;margin:8px 14px 0;font-size:15px}
+  .avatar{width:36px;height:36px;border-radius:50%;background:var(--red);display:grid;place-items:center;flex:none}
+  .avatar svg{width:16px;height:16px}
+  .desc{background:#f2f2f2;border-radius:12px;margin:12px 12px 4px;padding:10px 12px;font-size:15px;line-height:1.45}
+  .desc-meta{font-weight:600;font-size:14px;margin-bottom:4px}
+  body.nodesc .desc{display:none}
 
   /* Code + espace parent */
   .sheet{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
@@ -95,6 +101,14 @@
     <div id="bar"><i></i></div>
   </div>
   <div class="title now" id="nowTitle"></div>
+  <div class="channel">
+    <span class="avatar"><svg viewBox="0 0 16 16"><path d="M5 3v10l8-5z" fill="#fff"/></svg></span>
+    <b>Giovane</b>
+  </div>
+  <div class="desc">
+    <div class="desc-meta" id="descMeta"></div>
+    <div id="descText"></div>
+  </div>
   <div id="upnext" class="feed"></div>
 </section>
 
@@ -132,12 +146,22 @@
     <h3>Réglages</h3>
     <label class="opt"><input type="checkbox" id="optAutoNext"> Enchaîner automatiquement la vidéo suivante</label>
     <label class="opt"><input type="checkbox" id="optTitles"> Afficher les titres sous les vignettes</label>
+    <label class="opt"><input type="checkbox" id="optDesc"> Afficher un message sous la vidéo</label>
     <label class="opt">Délai anti-appuis répétés :
       <select id="optLock" style="font:inherit;padding:4px">
         <option value="1000">1 seconde</option><option value="2000">2 secondes</option>
         <option value="3000">3 secondes</option><option value="5000">5 secondes</option>
       </select>
     </label>
+
+    <h3>Messages sous la vidéo</h3>
+    <p class="note">Une phrase par ligne. Une phrase différente s'affiche à chaque vidéo.</p>
+    <textarea id="phrasesBox" rows="8" style="width:100%;font:inherit;font-size:14px;padding:8px;border:1px solid var(--line);border-radius:8px"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" id="savePhrases">Enregistrer les messages</button>
+      <button class="btn" id="resetPhrases">Remettre les messages d'origine</button>
+    </div>
+    <div class="msg" id="phrasesSaved" style="color:var(--grey)"></div>
 
     <h3>Code parent</h3>
     <div class="row">
@@ -178,7 +202,32 @@
 
   // ---------- État ----------
   let videos = [];
-  let settings = { autoNext: true, showTitles: true, lockMs: 2000, pin: '0000' };
+  const DEFAULT_PHRASES = [
+    "Chaque jour est une nouvelle chance de sourire.",
+    "Tu es plus fort que tu ne le crois.",
+    "Prends ton temps, tu avances à ton rythme.",
+    "Ton sourire illumine la journée de ceux qui t'entourent.",
+    "Aujourd'hui sera une belle journée.",
+    "Tu es aimé, tous les jours.",
+    "Les petits pas mènent loin.",
+    "Respire, profite, savoure ce moment.",
+    "Ta famille est fière de toi.",
+    "Il y a toujours une lumière, même les jours gris.",
+    "Tu comptes énormément pour nous.",
+    "La musique fait du bien au cœur.",
+    "Tu as le droit d'aller doucement.",
+    "Demain est plein de belles surprises.",
+    "Tu es unique, et c'est une chance.",
+    "On pense à toi très fort.",
+    "Le soleil revient toujours après la pluie.",
+    "Profite de chaque note, de chaque image.",
+    "Tu n'es jamais seul.",
+    "Ce qui compte, c'est d'être bien, ici et maintenant.",
+    "Chaque jour, tu nous apprends quelque chose.",
+    "Garde ta joie, elle est précieuse.",
+    "Tu mérites tout ce qu'il y a de plus beau."
+  ].join('\n');
+  let settings = { showDesc: true, phrases: DEFAULT_PHRASES, autoNext: true, showTitles: true, lockMs: 2000, pin: '0000' };
   let currentIndex = -1;
   let currentUrl = null;
   let lockedUntil = 0;
@@ -344,7 +393,20 @@
     pruneThumbs();
     $('empty').hidden = videos.length > 0;
     document.body.classList.toggle('notitles', !settings.showTitles);
+    document.body.classList.toggle('nodesc', !settings.showDesc);
     startFeed(grid, 0, i => openPlayer(i));
+  }
+
+  // ---------- Message sous la vidéo ----------
+  let lastPhrase = -1;
+  function showDescription() {
+    const list = (settings.phrases || '').split('\n').map(t => t.trim()).filter(Boolean);
+    let k = 0;
+    if (list.length > 1) { do { k = Math.floor(Math.random() * list.length); } while (k === lastPhrase); }
+    lastPhrase = k;
+    const d = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    $('descMeta').textContent = d.charAt(0).toUpperCase() + d.slice(1);
+    $('descText').textContent = list[k] || '';
   }
 
   // ---------- Page de lecture ----------
@@ -366,6 +428,7 @@
     video.src = currentUrl;
     barFill.style.width = '0';
     $('nowTitle').textContent = videos[i].title;
+    showDescription();
     buildUpNext(i);
     window.scrollTo(0, 0);
     video.play().catch(() => {});
@@ -430,6 +493,8 @@
   function openParent() {
     $('optAutoNext').checked = settings.autoNext;
     $('optTitles').checked = settings.showTitles;
+    $('optDesc').checked = settings.showDesc;
+    $('phrasesBox').value = settings.phrases; $('phrasesSaved').textContent = '';
     $('optLock').value = String(settings.lockMs);
     $('pinSaved').textContent = ''; $('importMsg').textContent = '';
     renderList(); updateStorage();
@@ -519,10 +584,18 @@
     repairDarkThumbs(false);
   });
 
-  [['optAutoNext', 'autoNext'], ['optTitles', 'showTitles']].forEach(([id, key]) => {
+  [['optAutoNext', 'autoNext'], ['optTitles', 'showTitles'], ['optDesc', 'showDesc']].forEach(([id, key]) => {
     $(id).addEventListener('change', async () => { settings[key] = $(id).checked; await setSetting(key, settings[key]); });
   });
   $('optLock').addEventListener('change', async () => { settings.lockMs = +$('optLock').value; await setSetting('lockMs', settings.lockMs); });
+  $('savePhrases').addEventListener('click', async () => {
+    settings.phrases = $('phrasesBox').value; await setSetting('phrases', settings.phrases);
+    $('phrasesSaved').textContent = 'Messages enregistrés.';
+  });
+  $('resetPhrases').addEventListener('click', async () => {
+    settings.phrases = DEFAULT_PHRASES; $('phrasesBox').value = DEFAULT_PHRASES; await setSetting('phrases', DEFAULT_PHRASES);
+    $('phrasesSaved').textContent = "Messages d'origine remis.";
+  });
   $('savePin').addEventListener('click', async () => {
     const p = $('newPin').value;
     if (!/^\d{4}$/.test(p)) { $('pinSaved').textContent = 'Le code doit faire 4 chiffres.'; return; }
