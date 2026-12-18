@@ -176,7 +176,6 @@
   // ---------- État ----------
   let videos = [];
   let settings = { autoNext: true, showTitles: true, lockMs: 2000, pin: '0000' };
-  let thumbUrls = [];
   let currentIndex = -1;
   let currentUrl = null;
   let lockedUntil = 0;
@@ -222,24 +221,65 @@
   }
 
   // ---------- Vignettes (accueil et liste sous la vidéo) ----------
-  let upUrls = [];
-  function makeCard(v, onTap, urls) {
+  // Une seule adresse d'image par vidéo, réutilisée à chaque tour de liste
+  const thumbCache = new Map();
+  function thumbUrl(v) {
+    if (!v.thumb) return null;
+    if (!thumbCache.has(v.id)) thumbCache.set(v.id, URL.createObjectURL(v.thumb));
+    return thumbCache.get(v.id);
+  }
+  function pruneThumbs() {
+    const ids = new Set(videos.map(v => v.id));
+    for (const [id, u] of thumbCache) if (!ids.has(id)) { URL.revokeObjectURL(u); thumbCache.delete(id); }
+  }
+  function makeCard(v, onTap) {
     const b = document.createElement('button');
     b.className = 'card';
-    let img = '<div class="noimg"><svg viewBox="0 0 34 34" width="56"><rect x="2" y="2" width="30" height="30" rx="7" fill="#ff0000"/><path d="M13 10.5v13l11-6.5z" fill="#fff"/></svg></div>';
-    if (v.thumb) { const u = URL.createObjectURL(v.thumb); urls.push(u); img = `<img src="${u}" alt="">`; }
+    const u = thumbUrl(v);
+    const img = u ? `<img src="${u}" alt="" loading="lazy" decoding="async">`
+      : '<div class="noimg"><svg viewBox="0 0 34 34" width="56"><rect x="2" y="2" width="30" height="30" rx="7" fill="#ff0000"/><path d="M13 10.5v13l11-6.5z" fill="#fff"/></svg></div>';
     const d = fmt(v.duration);
     b.innerHTML = `<div class="thumb">${img}${d ? `<span class="dur">${d}</span>` : ''}</div><div class="title"></div>`;
     b.querySelector('.title').textContent = v.title;
     b.addEventListener('click', () => { if (acceptTap()) onTap(); });
     return b;
   }
+
+  // ---------- Liste sans fin ----------
+  // Quand on approche du bas, on rajoute un tour complet de vidéos : la liste ne s'arrête jamais.
+  const feeds = new Map();
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(en => { if (en.isIntersecting) appendBatch(en.target.parentElement); });
+  }, { rootMargin: '1500px 0px' });
+  function startFeed(container, firstIndex, onTapIndex) {
+    container.innerHTML = '';
+    if (!videos.length) { feeds.delete(container); return; }
+    const sentinel = document.createElement('div');
+    sentinel.style.cssText = 'grid-column:1/-1;height:1px';
+    feeds.set(container, { pos: firstIndex, onTapIndex, sentinel });
+    container.appendChild(sentinel);
+    appendBatch(container);
+    observer.observe(sentinel);
+  }
+  function appendBatch(container) {
+    const f = feeds.get(container);
+    if (!f || !videos.length) return;
+    const count = Math.max(videos.length, 12);
+    const frag = document.createDocumentFragment();
+    for (let k = 0; k < count; k++) {
+      const j = f.pos % videos.length; f.pos++;
+      frag.appendChild(makeCard(videos[j], () => f.onTapIndex(j)));
+    }
+    container.insertBefore(frag, f.sentinel);
+    // si l'écran n'est toujours pas rempli, l'observateur relancera un tour
+    observer.unobserve(f.sentinel); observer.observe(f.sentinel);
+  }
+
   function render() {
-    thumbUrls.forEach(u => URL.revokeObjectURL(u)); thumbUrls = [];
-    grid.innerHTML = '';
+    pruneThumbs();
     $('empty').hidden = videos.length > 0;
     document.body.classList.toggle('notitles', !settings.showTitles);
-    videos.forEach((v, i) => grid.appendChild(makeCard(v, () => openPlayer(i), thumbUrls)));
+    startFeed(grid, 0, i => openPlayer(i));
   }
 
   // ---------- Page de lecture ----------
@@ -251,13 +291,8 @@
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
   }
   function buildUpNext(i) {
-    upUrls.forEach(u => URL.revokeObjectURL(u)); upUrls = [];
-    upnext.innerHTML = '';
-    // les vidéos suivantes, puis on repart du début, comme la file « À suivre »
-    for (let k = 1; k < videos.length; k++) {
-      const j = (i + k) % videos.length;
-      upnext.appendChild(makeCard(videos[j], () => playIndex(j), upUrls));
-    }
+    // les vidéos suivantes, puis on repart du début, sans fin
+    startFeed(upnext, i + 1, j => playIndex(j));
   }
   function playIndex(i) {
     currentIndex = i;
@@ -273,7 +308,7 @@
   function closePlayer() {
     video.pause(); video.removeAttribute('src'); video.load();
     if (currentUrl) { URL.revokeObjectURL(currentUrl); currentUrl = null; }
-    upUrls.forEach(u => URL.revokeObjectURL(u)); upUrls = []; upnext.innerHTML = '';
+    feeds.delete(upnext); upnext.innerHTML = '';
     watch.hidden = true; document.body.classList.remove('watching'); currentIndex = -1;
     window.scrollTo(0, 0);
     try { wakeLock?.release(); } catch (e) {} wakeLock = null;

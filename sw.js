@@ -1,6 +1,6 @@
 // Service worker : met l'appli en cache pour qu'elle fonctionne sans réseau.
 // Les vidéos, elles, sont stockées dans IndexedDB (pas dans ce cache).
-const CACHE = 'tele-giovane-v3';
+const CACHE = 'tele-giovane-v4';
 const ASSETS = [
   './',
   './index.html',
